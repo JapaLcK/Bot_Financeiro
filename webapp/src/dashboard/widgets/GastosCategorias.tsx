@@ -1,10 +1,11 @@
 // "Para onde vai" com backend (/api/v2/gastos): o que o servidor mandou. Dinheiro é texto
 // (moneyText, com centavos, sem float); Number() só dá a proporção das barras e a variação.
-import { useContext } from "react";
+import { Fragment, useContext } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { GastoCategoria } from "../lib/api-v2.gen";
 import { decimal, medida, moneyText, monthName } from "../lib/format.js";
 import { useActions } from "../lib/actions";
+import { GRUPOS } from "../lib/grupos";
 import { mesDe } from "../lib/store.js";
 import { gastosQuery } from "../lib/v2";
 import type { DashState } from "../lib/types";
@@ -31,6 +32,16 @@ function delta(c: GastoCategoria, corte: number) {
   return { fala: `${pct(v)}% ${v > 0 ? "a mais" : "a menos"} que no mesmo dia do mês anterior`, tom: v > 0.15 ? "warn" : v < -0.05 ? "gain" : "faint", seta: v > 0 ? "ph-arrow-up" : "ph-arrow-down", texto: `${pct(v)}%` };
 }
 
+// Soma de textos decimais em BigInt (sem float, mesma escala); qualquer um malformado = null (o subtotal sai "—", nunca um número errado).
+function somaTexto(vs: string[]): string | null {
+  const ds = vs.map(decimal);
+  if (ds.some((d) => !d)) return null;
+  const esc = Math.max(0, ...ds.map((d) => d!.escala));
+  const n = ds.reduce((a, d) => a + d!.n * 10n ** BigInt(esc - d!.escala), 0n);
+  const t = (n < 0n ? -n : n).toString().padStart(esc + 1, "0");
+  return `${n < 0n ? "-" : ""}${t.slice(0, t.length - esc)}${esc ? `.${t.slice(t.length - esc)}` : ""}`;
+}
+
 export function GastosCategorias({ s }: { s: DashState }) {
   const q = useQuery(gastosQuery(mesDe(s)));
   const { setFilter } = useActions();
@@ -53,6 +64,13 @@ export function GastosCategorias({ s }: { s: DashState }) {
   const corrente = d.hoje.startsWith(d.mes);
   const frase = vt === null ? null : `${corrente ? `Até o dia ${d.dia_de_corte}` : "O mês inteiro"}: ${Math.abs(vt) < 0.005 ? `igual a ${antes}` : `${pct(vt)}% ${vt > 0 ? "a mais" : "a menos"} que em ${antes}`}${corrente ? " no mesmo dia" : ""}`;
 
+  // Conta condomínio: se ALGUMA categoria tem grupo, a lista vira blocos na ordem do plano e o que não tem grupo vai no fim. Conta pessoal: lista plana, como sempre.
+  const agrupa = d.categorias.some((c) => c.grupo);
+  const blocos: { chave: string; rotulo: string | null; itens: GastoCategoria[] }[] = agrupa
+    ? [...GRUPOS.map(([chave, rotulo]) => ({ chave, rotulo, itens: d.categorias.filter((c) => c.grupo === chave) })),
+       { chave: "sem-grupo", rotulo: "Sem grupo", itens: d.categorias.filter((c) => !GRUPOS.some(([g]) => g === c.grupo)) }].filter((b) => b.itens.length)
+    : [{ chave: "", rotulo: null, itens: d.categorias }];
+
   return (
     <Frame id="categorias" title="Para onde vai" real aside={limpar}>
       {d.categorias.length === 0 && !d.saidas_em_outra_moeda ? <p className="faint">Nenhum gasto neste mês.</p> : (
@@ -63,7 +81,10 @@ export function GastosCategorias({ s }: { s: DashState }) {
       )}
       <Selos motivos={d.motivos} />
       <ul className="cats" data-guia="categorias.lista" tabIndex={rola ? 0 : undefined} aria-label={rola ? "Categorias do mês" : undefined}>
-        {d.categorias.map((c) => {
+        {blocos.map((b) => (
+          <Fragment key={b.chave}>
+          {b.rotulo && <li className="cat-grupo" data-grupo={b.chave}><span>{b.rotulo}</span><span className="num">{moneyText(somaTexto(b.itens.map((c) => c.valor))) ?? "—"}</span></li>}
+          {b.itens.map((c) => {
           const on = active === c.chave;
           const dl = delta(c, d.dia_de_corte);
           const antesN = medida(c.anterior_ate_corte);
@@ -82,7 +103,9 @@ export function GastosCategorias({ s }: { s: DashState }) {
               </button>
             </li>
           );
-        })}
+          })}
+          </Fragment>
+        ))}
       </ul>
     </Frame>
   );

@@ -62,7 +62,8 @@ def _soma(saidas, chave: str, ate: date) -> Decimal:
 
 def _visual(meta, chave: str) -> dict:
     m = meta.get(chave)
-    return {"chave": chave, "nome": m["name"] if m else chave, **cat_visual(m and m["emoji"], m and m["color"])}
+    return {"chave": chave, "nome": m["name"] if m else chave, **cat_visual(m and m["emoji"], m and m["color"]),
+            "grupo": m["grupo"] if m else None}
 
 
 def _por_categoria(rs) -> list:

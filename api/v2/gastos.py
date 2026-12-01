@@ -33,6 +33,7 @@ class CategoriaVisual(BaseModel):
 
 
 class GastoCategoria(CategoriaVisual):
+    grupo: str | None = None  # conta condomínio: `user_categories.grupo`; pessoal e categoria fora do catálogo = null
     valor: Decimal
     quantidade: int
     valor_ate_corte: Decimal

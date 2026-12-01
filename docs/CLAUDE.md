@@ -470,6 +470,9 @@ Sub-app FastAPI (`api/v2/app.py`) montado pelo monólito com `app.mount("/api/v2
   `icone_da_categoria` (`db/cat_icones.py`, o mesmo mapa do `EMOJI_TO_PH` do `dashboard.js`, comparado por
   `tests/test_cat_icones.py`); emoji sem par cai em `tag`. O `emoji` segue no payload (app instalado não atualiza)
   e o /painel e o app desenham o `icone`, nunca o emoji.
+  `grupo` (`string | null`, também em `categorias[]` de `/gastos`; aditivo, app instalado ignora) é o `user_categories.grupo` da
+  linha do catálogo (conta condomínio: receitas, pessoal, funcionais, manutencao, tributarias, outras; pessoal: `null`). O /painel
+  agrupa o "Para onde vai" por ele quando alguma categoria tem grupo (rótulos e ordem em `webapp/src/dashboard/lib/grupos.ts`).
 - `GET /api/v2/gastos?mes=AAAA-MM` (`api/v2/gastos.py`, regra em `db/gastos.py`; também em `/api/app/gastos`,
   porque `criar_app` monta o mesmo router nos dois: rota nova não afeta o app instalado): "Para onde vai",
   a visão do mês, só leitura (plano em `docs/plano-etapa5-gastos.md`). `mes` como em `resumo-do-mes` (sem

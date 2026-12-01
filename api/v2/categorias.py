@@ -20,6 +20,7 @@ class Categoria(BaseModel):
     emoji: str
     icone: str
     cor: str
+    grupo: str | None = None  # conta condomínio: `user_categories.grupo`; pessoal = null
 
 
 class Categorias(BaseModel):
@@ -30,6 +31,7 @@ class Categorias(BaseModel):
 def categorias(uid: int = Depends(usuario_atual)) -> Categorias:
     ensure_user_categories_seeded(uid)
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(f"select cat, name, emoji, color from ({CAT_META_SQL}) m order by name", (uid,))
-        return Categorias(categorias=[{"chave": r["cat"], "nome": r["name"], **cat_visual(r["emoji"], r["color"])}
+        cur.execute(f"select cat, name, emoji, color, grupo from ({CAT_META_SQL}) m order by name", (uid,))
+        return Categorias(categorias=[{"chave": r["cat"], "nome": r["name"], **cat_visual(r["emoji"], r["color"]),
+                                      "grupo": r["grupo"]}
                                       for r in cur.fetchall()])
