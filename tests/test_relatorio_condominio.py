@@ -212,3 +212,15 @@ def test_xlsx_abre_e_o_total_bate_com_o_json(mundo):
     assert Decimal(str(linhas["Resultado (receitas - despesas)"][-1].value)) == Decimal(j["resultado_total"])
     assert Decimal(str(linhas["Saldo ao fim do mês"][-1].value)) == Decimal(j["saldo"][-1])
     assert ws.cell(row=1, column=3).value == _mes_atras(2).strftime("%m/%Y")
+
+
+def test_xlsx_com_caractere_de_controle_no_nome_da_categoria(mundo):
+    """Tester do 4b: nome do plano com \\x01 derrubava o .xlsx com 500 (IllegalCharacterError)."""
+    uid = mundo["uid"]
+    with db.get_conn() as conn, conn.cursor() as cur:
+        cur.execute("insert into user_categories (user_id, name, grupo) values (%s, %s, 'outras')", (uid, "ab\x01cd"))
+        conn.commit()
+    _lanca(uid, "despesa", 7, "ab\x01cd", _mes_atras(0))
+    q = f"?de={_mes_atras(0):%Y-%m}&ate={_mes_atras(0):%Y-%m}"
+    r = mundo["c"].get("/api/v2/relatorio-condominio.xlsx" + q, headers=mundo["dono"])
+    assert r.status_code == 200

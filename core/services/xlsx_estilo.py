@@ -8,6 +8,9 @@ NEG = "DC2626"     # vermelho = saiu
 FORMATO_BRL = '"R$" #,##0.00'
 
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE  # noqa: E402
+
+
 def texto_seguro(v) -> str:
     """Neutraliza formula injection em exports abertos no Excel/Sheets.
 
@@ -15,7 +18,8 @@ def texto_seguro(v) -> str:
     memos importados de banco (OFX) são texto de influência externa. Prefixa
     com apóstrofo pra forçar tratamento como texto.
     """
-    s = "" if v is None else str(v)
+    # caractere de controle (ex.: \x01) derruba o openpyxl com IllegalCharacterError: sai
+    s = ILLEGAL_CHARACTERS_RE.sub("", "" if v is None else str(v))
     if s[:1] in ("=", "+", "-", "@", "\t", "\r"):
         return "'" + s
     return s
