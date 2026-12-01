@@ -140,6 +140,7 @@ from core.services.leitura_mascara import (
     sem_busca as _sem_busca_leitor,
 )
 from core.services.pkce import VERIFIER_PATTERN as _PKCE_VERIFIER_PATTERN
+from core.services.xlsx_estilo import BRAND, NEG, POS, ZEBRA, texto_seguro
 from core.services.stripe_sdk import _is_missing_stripe_customer, _sg, uid_de_metadata
 from core.services.pkce import challenge_valido, s256 as pkce_s256
 from core.limite_corpo import LimiteCorpoMiddleware, MAX_OFX_BYTES
@@ -1281,17 +1282,7 @@ async def _fetch_export_items(user_id: int, start_date: date | int, end_date: da
     return items
 
 
-def _spreadsheet_safe(v) -> str:
-    """Neutraliza formula injection em exports abertos no Excel/Sheets.
-
-    Uma célula começando com = + - @ TAB ou CR é interpretada como fórmula;
-    memos importados de banco (OFX) são texto de influência externa. Prefixa
-    com apóstrofo pra forçar tratamento como texto.
-    """
-    s = "" if v is None else str(v)
-    if s[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + s
-    return s
+_spreadsheet_safe = texto_seguro
 
 
 async def build_csv(user_id: int, start_date: date | int, end_date: date | int) -> str | None:
@@ -1361,11 +1352,6 @@ def _render_xlsx(
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
-
-    BRAND = "2563EB"   # azul PigBank (cabeçalho)
-    ZEBRA = "EFF6FF"   # azul bem claro
-    POS   = "16A34A"   # verde = entrou
-    NEG   = "DC2626"   # vermelho = saiu
 
     wb = Workbook()
     ws = wb.active

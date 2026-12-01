@@ -27,7 +27,7 @@ NAO_SEGUROS = {"POST", "PUT", "PATCH", "DELETE"}
 #   "sem_nome" = asset, página, agregado ou catálogo: nenhum campo de pessoa
 # Rota GET nova sem linha aqui (nem em NEGADO_LEITOR) reprova `test_toda_rota_get_esta_classificada`.
 _V2_SEM_NOME = ("bancos|caixinhas|cartoes|categorias|comparacao|contas|eventos|guia|investido|me|metas|orcamentos-categoria|"
-                "patrimonio|progresso-milhao|renda|rendimento|resumo-do-mes|mes-detalhes")
+                "patrimonio|progresso-milhao|relatorio-condominio(\\.xlsx)?|renda|rendimento|resumo-do-mes|mes-detalhes")
 _V2_MASCARA = "assinaturas|contas-a-pagar|gastos|insights|lancamentos|orcamento-domestico|parcelas|previsao"
 _C = lambda classe, *ps: tuple((re.compile(p), classe) for p in ps)  # noqa: E731
 PERMITIDO_LEITOR = (

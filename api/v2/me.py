@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from api.v2.sessao import usuario_atual
 from db.affiliates import get_affiliate_by_user
 from db.family_views import my_family
+from db.users import is_conta_condominio
 from core.services.plan_service import acesso_leitura, agents_ui_enabled, get_plan_tier, painel_chat_ia
 
 router = APIRouter()
@@ -24,6 +25,7 @@ class Me(BaseModel):
     familia: FamiliaMe | None = None  # Plano Família: só o papel. Acréscimo: o app instalado não atualiza com o deploy
     afiliado: bool = False  # tem cadastro de afiliado, ativo ou desativado: mostra a área no /painel
     acesso_leitura: bool = False  # freio da tela "Acesso de visualização" (ACESSO_LEITURA_USER_IDS); sempre False para o leitor
+    conta_condominio: bool = False  # conta de condomínio (`users.tipo_conta`): mostra a página Relatório no /painel. Acréscimo: o app instalado não atualiza com o deploy
     somente_leitura: bool = False  # sessão de leitor (claim `ro`): o front trata o 403 `somente_leitura` como aviso, não como sessão caída
 
 
@@ -47,5 +49,5 @@ def me(request: Request, uid: int = Depends(usuario_atual)) -> Me:
     leitor = bool(getattr(request.state, "somente_leitura", False))
     return Me(plan_tier=get_plan_tier(uid), agents_ui_enabled=agents_ui_enabled(uid),
               chat_ia=painel_chat_ia(uid), familia=None if leitor else _familia(uid),
-              afiliado=False if leitor else _afiliado(uid), somente_leitura=leitor,
+              afiliado=False if leitor else _afiliado(uid), somente_leitura=leitor, conta_condominio=is_conta_condominio(uid),
               acesso_leitura=False if leitor else acesso_leitura(uid))

@@ -16,7 +16,7 @@ import { AvisosDoTopo } from "./parts/AvisosDoTopo";
 import { ReceitasProvider } from "./widgets/ReceitasDoBanco";
 import { FECHADAS_AO_LEITOR, NO_MONTH, RAIL, TABBAR, href, noMenu, route, useRoute, type Path } from "./router";
 import { ICON } from "./lib/brand";
-import { DEMO, MESES, contasQuery, useAfiliado, useLeitor } from "./lib/v2";
+import { DEMO, MESES, contasQuery, useAfiliado, useCondominio, useLeitor } from "./lib/v2";
 
 // Quantos bancos têm conta não pausada na /api/v2/contas. Zero esconde a linha: a rota só
 // traz conta BANK, e quem conectou só cartão ou investimento chega com `contas: []`.
@@ -66,6 +66,7 @@ export function App() {
   const s = useDash() as DashState;
   const rota = useRoute();
   const afiliado = useAfiliado();
+  const condominio = useCondominio();
   const leitor = useLeitor();
   // Leitor em tela fechada a ele (URL direta, #/conta/..., #/familia): renderiza o Resumo e troca o endereço sem entrada no histórico.
   const barrada = leitor && FECHADAS_AO_LEITOR.includes(rota);
@@ -100,7 +101,7 @@ export function App() {
             <span>PigBank</span>
           </a>
           <ul className="rail-list">
-            {RAIL.filter((p) => noMenu(p, afiliado, leitor)).map(route).map((r) => (
+            {RAIL.filter((p) => noMenu(p, afiliado, leitor, condominio)).map(route).map((r) => (
               <li key={r.path}>
                 <a href={href(r.path)} aria-current={path === r.path ? "page" : undefined} title={r.label} data-guia={navGuia(r.path)}>
                   <i className={`ph ${r.icon}`} aria-hidden="true" /><span className="rail-label">{r.label}</span>

@@ -18,7 +18,8 @@ import { ContaPerfil } from "./conta/Perfil";
 import { ContaFamilia } from "./familia/Familia";
 import { PaginaCasa } from "./familia/CasaPagina";
 import { PaginaAfiliado } from "./afiliado/Afiliado";
-import { DEMO, useAgentesLigados, useLeitor } from "./lib/v2";
+import { DEMO, useAgentesLigados, useCondominio, useLeitor } from "./lib/v2";
+import { Relatorio } from "./relatorio/Relatorio";
 import { useMedia } from "./useMedia";
 import { FERRAMENTAS, go, href, noMenu, route, type Path } from "./router";
 import { Bills } from "./widgets/Bills";
@@ -283,6 +284,15 @@ function CategoryBudgets() {
   );
 }
 
+function RelatorioPage() {
+  if (!useCondominio()) return <Page path="/relatorio" estado="O relatório é da conta de condomínio.">{null}</Page>;
+  return (
+    <Page path="/relatorio" lede="Receitas e despesas por conta e por mês, no formato da administradora. Baixe em .xlsx para enviar.">
+      <Relatorio />
+    </Page>
+  );
+}
+
 function AjudaPage() {
   return <Page path="/ajuda" estado="Fale com a gente ou conte o que achou do PigBank."><AjudaTela /></Page>;
 }
@@ -292,5 +302,5 @@ export const PAGES: Record<Path, (p: { s: DashState }) => ReactNode> = {
   "/metas": GoalsPage, "/milhao": Milhao, "/agentes": Agentes, "/patrimonio": Wealthy, "/lancamentos": Launches,
   "/orcamento": Budget, "/orcamentos-categoria": CategoryBudgets, "/ferramentas": Tools, "/piggy": PiggyChat,
   "/conta/perfil": ContaPerfil, "/conta/cobranca": ContaCobranca, "/conta/configuracoes": ContaConfiguracoes, "/conta/bancos": ContaBancos,
-  "/conta/familia": ContaFamilia, "/casa": PaginaCasa, "/ajuda": AjudaPage, "/afiliado": PaginaAfiliado,
+  "/conta/familia": ContaFamilia, "/casa": PaginaCasa, "/ajuda": AjudaPage, "/afiliado": PaginaAfiliado, "/relatorio": RelatorioPage,
 };
