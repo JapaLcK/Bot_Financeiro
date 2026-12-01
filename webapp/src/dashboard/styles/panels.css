@@ -27,6 +27,8 @@
   text-align: left;
   transition: background-color var(--t-fast) ease, opacity var(--t-mid) ease;
 }
+.cat-grupo { display: flex; justify-content: space-between; gap: 8px; padding: 10px 8px 2px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.cats > .cat-grupo:first-child { padding-top: 2px; }
 .cat[aria-pressed="true"] { background: var(--pink-wash); }
 .cat[data-dim] { opacity: 0.45; }
 @media (hover: hover) and (pointer: fine) { .cat:hover { background: var(--plane-2); opacity: 1; } }
