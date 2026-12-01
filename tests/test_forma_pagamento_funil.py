@@ -107,6 +107,8 @@ _PERMITIDOS = {
         "db/bills.py": 1,                        # mark_bill_paid(metodo="carteira")
         "db/cards.py": 3,                        # fatura, antecipação, estorno
         "scripts/whatsapp_qa_vault_harness.py": 1,
+        # import do histórico do condomínio (script de operador, saldo conferido no fim; fora da Q40)
+        "core/services/importar_historico_condominio.py": 1,
     },
 }
 
