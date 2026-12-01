@@ -97,13 +97,15 @@ async function bootPage() {
  * de lá que o re-render do toggle de tema lê.
  */
 async function renderCom(page, cats) {
-  await page.evaluate((cats) => {
+  await page.evaluate(async (cats) => {
     const d = { timestamp: new Date().toISOString(), expense_categories: cats,
                 recent_launches: [], alerts: [] };
     lastData = d;
     render(d);
+    // timers de mesmo atraso disparam na ordem em que foram criados: este roda depois do setTimeout(50)
+    // do render, sem depender do relógio (um sleep fixo de 120ms perdia a corrida sob carga)
+    await new Promise((ok) => setTimeout(ok, 50));
   }, cats);
-  await page.waitForTimeout(120);
 }
 
 /** O que está na tela AGORA: instância viva, valores dela e visibilidade. */

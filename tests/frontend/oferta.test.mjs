@@ -485,7 +485,9 @@ for (const [w, h] of [[1440, 900], [390, 844], [320, 640]]) {
         await page.waitForFunction(() => [...document.images].every(i => i.complete && i.naturalWidth));
       }
       const fim = await page.evaluate(() => ({
-        alturas: [...document.images].map(i => Math.round(i.getBoundingClientRect().height)),
+        // altura de layout, não o retângulo: `.pb-fat-pig` tem animação infinita de transform (baPig) e o
+        // getBoundingClientRect() a inclui, então o valor dependia de em que quadro a leitura caía
+        alturas: [...document.images].map(i => Math.round(parseFloat(getComputedStyle(i).height))),
         // width/height viram proporção, não tamanho: nenhuma arte sai esticada (fora as de caixa
         // fixa do design: cover recorta, e altura no style é ícone quadrado de propósito)
         esticadas: [...document.images].filter(i => { const r = i.getBoundingClientRect();
