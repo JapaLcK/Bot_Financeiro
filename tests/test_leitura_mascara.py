@@ -105,8 +105,9 @@ def test_leitor_nao_ve_nome_e_dono_ve(mundo, rota):
 def test_leitor_ve_valor_data_e_categoria_do_lancamento_oculto(mundo):
     m = mundo
     itens = m["c"].get("/api/v2/lancamentos", headers=m["leitor"]).json()["itens"]
-    sal = next(i for i in itens if i["categoria"] == "salarios")
-    mens = next(i for i in itens if i["categoria"] == "mensalidades")
+    itens = [i for i in itens if i["id"].startswith("l")]  # no dia 1 a compra no cartão do mundo também cai no mês (fatura)
+    sal = next(i for i in itens if i["categoria"] == "salarios" and i["id"].startswith("l"))
+    mens = next(i for i in itens if i["categoria"] == "mensalidades" and i["tipo"] == "entrada")
     assert (sal["valor"], sal["data"], sal["tipo"]) == ("1500.0", HOJE, "saida")
     assert (mens["valor"], mens["data"], mens["tipo"]) == ("450.0", HOJE, "entrada")
     assert sal["descricao"] == sal["mensagem"] == "salarios"  # o rótulo neutro é o nome da categoria
@@ -165,8 +166,8 @@ def test_ws_do_leitor_snapshot_get_month_get_history_sem_nome(mundo):
     for tipo in ("snapshot", "update", "month_data"):
         linhas = quadros[tipo]["data"]["recent_launches"]
         assert {l["categoria"] for l in linhas} >= {SALARIOS, "mensalidades", "água"}, tipo
-        sal = next(l for l in linhas if l["categoria"] == SALARIOS)
-        assert float(sal["valor"]) == 1500.0 and sal["alvo"] == sal["nota"] == SALARIOS, tipo
+        sal = next(l for l in linhas if l["categoria"] == SALARIOS and float(l["valor"]) == 1500.0)
+        assert sal["alvo"] == sal["nota"] == SALARIOS, tipo
         assert any(l["alvo"] == VISIVEL for l in linhas), tipo
     # a busca é ignorada: "Joao"/"Maria" não filtram nem confirmam (todas as linhas voltam)
     assert quadros["update"]["data"]["launches_pagination"]["total"] == quadros["snapshot"]["data"]["launches_pagination"]["total"]
