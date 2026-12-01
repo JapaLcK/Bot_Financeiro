@@ -59,6 +59,8 @@ for (const largura of [1280, 390]) {
     assert.match(res, /Menor saldo\s*−R\$ 1\.610,00 em 04\/01/);
     assert.match(res, /Sem o corte/);
     assert.match(res, /Com o corte/);
+    // o <svg> só existe depois que o useSize mede a caixa (ResizeObserver, assíncrono): espera, não lê na hora
+    await page.locator("#w-habitos-resultado svg[role=img]").waitFor();
     assert.equal(await page.locator("#w-habitos-resultado svg[role=img]").count(), 1);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "sem overflow horizontal");
     assert.deepEqual(erros, []);
