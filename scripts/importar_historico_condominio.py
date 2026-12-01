@@ -43,6 +43,8 @@ def main(argv: list[str] | None = None) -> None:
         abertura = saldo_final - imp.saldo_liquido(itens)
         print(f"{len(linhas)} contas, {len(itens)} lançamentos, líquido {imp.saldo_liquido(itens)}")
         print(f"saldo final {saldo_final}; abertura deduzida {abertura}; saldo atual da conta {db.get_balance(a.user_id)}")
+        for av in imp.avisos(a.user_id, itens):
+            print("AVISO:", av)
         if erros:
             raise imp.ImportacaoErro(["planilha com divergência: nada gravado"])
         if a.aplicar:

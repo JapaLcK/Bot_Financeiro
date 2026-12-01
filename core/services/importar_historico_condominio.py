@@ -14,7 +14,8 @@ mesma transação (1 aviso por commit).
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import db
@@ -30,6 +31,8 @@ TOLERANCIA = Decimal("0.01")
 # O nome da planilha que `categoria_no_plano` não resolve (casa por token com a despesa "água"). Só vale para
 # o código 4001, que as quatro receitas dividem.
 _ALIAS_4001 = {"receb. agua - condominios": "receb. rateio"}
+_CONTA = re.compile(r"^\d+(?:\.\d+)+\s*-\s*(\d+)$")  # "3.13.01.02.1 - 3185" ou "3.13.01.02.1-3185"
+_PARECE_CONTA = re.compile(r"^\d+(?:\.\d+){4,}|[-\u2013]\s*\d+$")  # analítica (5+ níveis) ou código no fim
 
 
 class ImportacaoErro(ValueError):
@@ -41,7 +44,10 @@ class ImportacaoErro(ValueError):
 
 
 def _dec(v, onde: str) -> Decimal:
-    x = round(float(v), 2)
+    try:
+        x = round(float(v), 2)
+    except (TypeError, ValueError):
+        raise ImportacaoErro([f"{onde}: valor não numérico ({v!r})"]) from None
     if abs(float(v) * 100 - round(float(v) * 100)) > 1e-3:
         raise ImportacaoErro([f"{onde}: valor com mais de 2 casas ({v!r})"])
     return Decimal(str(x))
@@ -66,28 +72,43 @@ def ler_planilha(caminho: str) -> dict:
         return {m: _dec(r[j] or 0, f"{onde} {m:%Y-%m}") for j, m in cols.items() if j < len(r)}
 
     out = {"linhas": [], "resultado": None, "saldos": None}
-    nomes = {}
+    nomes, problemas = {}, []
     for i, r in enumerate(rows[ih + 1:], ih + 2):
         a, b = (r[0] if r else None), (r[1] if len(r) > 1 else None)
-        if isinstance(a, str) and " - " in a:
-            codigo = a.rsplit(" - ", 1)[1].strip()
+        a = a.strip() if isinstance(a, str) else a
+        m = _CONTA.match(a) if isinstance(a, str) else None
+        if isinstance(a, str) and not m and _PARECE_CONTA.search(a):
+            problemas.append(f"linha {i} ({a!r}): parece conta mas o código não foi reconhecido")
+        elif m:
+            codigo = m.group(1)
             total = r[itotal] if itotal is not None and itotal < len(r) else None
             out["linhas"].append({
                 "codigo": codigo, "nome": str(b or "").strip(), "linha": i, "valores": numeros(r, f"linha {i}"),
                 "total": None if total is None else _dec(total, f"linha {i} TOTAL")})
-        elif a == "3":
+        elif a in (3, "3"):
             out["resultado"] = numeros(r, f"linha {i}")
         elif isinstance(b, str) and b.strip() in ("SUPERAVIT ANOS ANTERIORES", "RESULTADO NO EXERCICIO") \
                 or isinstance(b, str) and b.startswith("SALDO BANCARIO"):
             nomes[b.split(" - ")[0].strip()] = r
+    if out["resultado"] is None:
+        problemas.append("linha de resultado '3' não encontrada")
+    if problemas:
+        raise ImportacaoErro(problemas)
     if nomes:
-        def ultimo(r):  # a planilha repete o demonstrativo por coluna; vale a última preenchida
-            j = max(j for j, v in enumerate(r) if j in cols and isinstance(v, (int, float)))
-            return j, _dec(r[j], "demonstrativo")
-        j, saldo = ultimo(nomes["SALDO BANCARIO"])
-        out["saldos"] = {"coluna": cab[j], "saldo": saldo,
-                         "superavit": _dec(nomes["SUPERAVIT ANOS ANTERIORES"][j], "superavit"),
-                         "resultado": _dec(nomes["RESULTADO NO EXERCICIO"][j], "resultado")}
+        falta = {"SALDO BANCARIO", "SUPERAVIT ANOS ANTERIORES", "RESULTADO NO EXERCICIO"} - nomes.keys()
+        if falta:
+            raise ImportacaoErro([f"demonstrativo sem {sorted(falta)}"])
+        # a planilha repete o demonstrativo por coluna; vale a última preenchida do saldo
+        js = [j for j, v in enumerate(nomes["SALDO BANCARIO"]) if j in cols and isinstance(v, (int, float))]
+        if not js:
+            raise ImportacaoErro(["SALDO BANCARIO sem valor"])
+        j = js[-1]
+
+        def cel(nome):
+            r = nomes[nome]
+            return _dec(r[j] if j < len(r) else None, nome.lower())
+        out["saldos"] = {"coluna": cab[j], "saldo": cel("SALDO BANCARIO"),
+                         "superavit": cel("SUPERAVIT ANOS ANTERIORES"), "resultado": cel("RESULTADO NO EXERCICIO")}
     return out
 
 
@@ -164,14 +185,19 @@ def aplicar(user_id: int, itens: list[dict], saldo_final: Decimal, forcar: bool 
     with db.get_conn() as conn, conn.cursor() as cur:
         ensure_user_tx(cur, user_id)
         cur.execute("select balance from accounts where user_id=%s for update", (user_id,))
-        cur.execute("select external_id from launches where user_id=%s and source=%s", (user_id, SOURCE))
-        feitos = {r["external_id"] for r in cur.fetchall()}
+        cur.execute("select external_id, tipo, valor from launches where user_id=%s and source=%s", (user_id, SOURCE))
+        feitos = {r["external_id"]: (r["tipo"], Decimal(str(r["valor"]))) for r in cur.fetchall()}
+        diverge = [f"{i['chave']}: gravado {feitos[i['chave']]}, planilha {(i['tipo'], i['valor'])}"
+                   for i in itens if i["chave"] in feitos and feitos[i["chave"]] != (i["tipo"], i["valor"])]
+        if diverge:
+            conn.rollback()
+            raise ImportacaoErro(["já importado com valor diferente (nada foi alterado)", *diverge])
         novos = [i for i in itens if i["chave"] not in feitos]
         if novos and not forcar:
             cur.execute(
-                "select count(*) n from launches where user_id=%s and source<>%s and criado_em >= %s and criado_em <= %s",
-                (user_id, SOURCE, min(i["criado_em"] for i in novos).replace(day=1, hour=0),
-                 max(i["criado_em"] for i in novos).replace(hour=23, minute=59)))
+                "select count(*) n from launches where user_id=%s and source<>%s and criado_em >= %s and criado_em < %s",
+                (user_id, SOURCE, min(i["criado_em"] for i in novos).replace(day=1, hour=0, minute=0),
+                 (max(i["criado_em"] for i in novos).replace(day=1, hour=0, minute=0) + timedelta(days=32)).replace(day=1)))
             if cur.fetchone()["n"]:
                 conn.rollback()
                 raise ImportacaoErro(["já há lançamento real no período; use --forcar para importar assim mesmo"])
@@ -187,3 +213,18 @@ def aplicar(user_id: int, itens: list[dict], saldo_final: Decimal, forcar: bool 
             raise ImportacaoErro([f"saldo final seria {saldo}, esperado {saldo_final}; nada foi gravado"])
         conn.commit()
     return {"gravados": len(novos), "ja_importados": len(itens) - len(novos), "saldo": saldo}
+
+
+def avisos(user_id: int, itens: list[dict]) -> list[str]:
+    """Não bloqueiam: o plano da conta corta o histórico; lançamento com data futura."""
+    from core.services.plan_service import history_earliest_date
+    if not itens:
+        return []
+    out = []
+    corte = history_earliest_date(user_id)
+    primeiro = min(i["criado_em"] for i in itens).date()
+    if corte and corte > primeiro:
+        out.append(f"o plano da conta só mostra histórico a partir de {corte}; o import começa em {primeiro}")
+    if max(i["criado_em"] for i in itens) > datetime.now(_tz()):
+        out.append("o último mês importado é o mês corrente: há lançamento com data futura (fim do mês)")
+    return out

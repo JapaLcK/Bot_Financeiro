@@ -3,7 +3,7 @@ fixture xlsx pequena gerada aqui (a planilha real é dado de cliente e não entr
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import openpyxl
@@ -172,3 +172,108 @@ def test_lancamento_real_no_periodo_exige_forcar(condo, tmp_path):
         imp.aplicar(condo, itens, FINAL - 10)
     assert _estado(condo) == antes
     assert imp.aplicar(condo, itens, FINAL - 10, forcar=True)["gravados"] == 9
+
+
+# ---- rodada de correções do Tester ----
+def _edita(arq, fn):
+    wb = openpyxl.load_workbook(arq)
+    fn(wb.active)
+    wb.save(arq)
+    return arq
+
+
+def _linha(ws, nome):
+    return next(r for r in ws.iter_rows() if r[1].value == nome or r[0].value == nome)
+
+
+def test_conta_sem_codigo_parseavel_e_erro(tmp_path):
+    for ruim in ("3.13.01.02.1", "3.13.01.02.1 3185", "3.13.01.02.1 - ABC"):
+        arq = _edita(_xlsx(tmp_path), lambda ws, r=ruim: _linha(ws, "UTILIDADES (ENERGIA ELETRICA)")[0].__setattr__("value", r))
+        with pytest.raises(imp.ImportacaoErro, match="parece conta"):
+            imp.ler_planilha(arq)
+
+
+def test_hifen_sem_espacos_e_aceito_e_grupo_segue_ignorado(tmp_path):
+    arq = _edita(_xlsx(tmp_path), lambda ws: _linha(ws, "UTILIDADES (ENERGIA ELETRICA)")[0].__setattr__("value", "3.13.01.02.1-3185"))
+    assert [l["codigo"] for l in imp.ler_planilha(arq)["linhas"]] == ["4001", "4001", "4001", "3185"]
+
+
+def test_linha_resultado_numero_conta_e_ausente_e_erro(tmp_path):
+    arq = _edita(_xlsx(tmp_path), lambda ws: _linha(ws, "RESULTADO DO PERIODO")[0].__setattr__("value", 3))
+    assert imp.ler_planilha(arq)["resultado"] is not None
+    # conferência viva com a linha 3 numérica: conta alterada sem mexer no TOTAL nem na linha 3
+    def quebra(ws):
+        r = _linha(ws, "UTILIDADES (ENERGIA ELETRICA)")
+        r[2].value, r[5].value = 301, 301 + 300 + 300  # TOTAL acompanha, linha 3 não
+    arq = _edita(arq, quebra)
+    assert any("linha '3'" in e for e in imp.validar(imp.ler_planilha(arq)))
+    arq2 = _edita(_xlsx(tmp_path), lambda ws: ws.delete_rows(_linha(ws, "RESULTADO DO PERIODO")[0].row))
+    with pytest.raises(imp.ImportacaoErro, match="resultado"):
+        imp.ler_planilha(arq2)
+
+
+def test_decimal_de_float_do_openpyxl(tmp_path):
+    arq = _edita(_xlsx(tmp_path), lambda ws: _linha(ws, "UTILIDADES (ENERGIA ELETRICA)")[2].__setattr__("value", 0.1 + 0.2))
+    assert imp.ler_planilha(arq)["linhas"][3]["valores"][datetime(2026, 1, 1).date()] == Decimal("0.3")
+
+
+def test_mais_de_duas_casas_e_texto_em_celula_numerica(tmp_path):
+    with pytest.raises(imp.ImportacaoErro, match="casas"):
+        imp.ler_planilha(_edita(_xlsx(tmp_path), lambda ws: _linha(ws, "UTILIDADES (ENERGIA ELETRICA)")[2].__setattr__("value", 10.005)))
+    with pytest.raises(imp.ImportacaoErro, match="não numérico"):
+        imp.ler_planilha(_edita(_xlsx(tmp_path), lambda ws: _linha(ws, "UTILIDADES (ENERGIA ELETRICA)")[2].__setattr__("value", "abc")))
+
+
+def test_demonstrativo_incompleto_vira_erro(tmp_path):
+    with pytest.raises(imp.ImportacaoErro, match="SALDO BANCARIO"):
+        imp.ler_planilha(_edita(_xlsx(tmp_path), lambda ws: ws.delete_rows(_linha(ws, "SALDO BANCARIO - EM 31.03.2026")[0].row)))
+    with pytest.raises(imp.ImportacaoErro, match="sem valor"):
+        imp.ler_planilha(_edita(_xlsx(tmp_path), lambda ws: _linha(ws, "SALDO BANCARIO - EM 31.03.2026")[4].__setattr__("value", None)))
+    with pytest.raises(imp.ImportacaoErro, match="superavit"):
+        imp.ler_planilha(_edita(_xlsx(tmp_path), lambda ws: _linha(ws, "SUPERAVIT ANOS ANTERIORES")[4].__setattr__("value", None)))
+
+
+def test_duas_linhas_na_mesma_categoria_recusadas(condo, tmp_path):
+    arq = _xlsx(tmp_path, CONTAS + [("3.10.01.01.1 - 4001", "MENSALIDADES-CONDOMINIOS", [-1, -1, -1])])
+    with pytest.raises(imp.ImportacaoErro, match="caem em"):
+        imp.mapear_contas(condo, imp.ler_planilha(arq)["linhas"])
+
+
+def test_reexecucao_com_valor_diferente_recusada(condo, tmp_path):
+    itens, _ = _plano(condo, _xlsx(tmp_path))
+    imp.aplicar(condo, itens, FINAL)
+    antes = _estado(condo)
+    itens2 = [dict(i, valor=i["valor"] + 1) if i["chave"] == itens[0]["chave"] else i for i in itens]
+    with pytest.raises(imp.ImportacaoErro, match="valor diferente") as e:
+        imp.aplicar(condo, itens2, FINAL)
+    assert itens[0]["chave"] in e.value.problemas[1]
+    assert _estado(condo) == antes
+
+
+def test_idempotencia_filtra_por_usuario(condo, tmp_path):
+    outro = _novo()
+    try:
+        itens, _ = _plano(condo, _xlsx(tmp_path))
+        imp.aplicar(condo, itens, FINAL)
+        assert imp.aplicar(outro, itens, FINAL)["gravados"] == 9
+        assert _estado(outro) == (9, FINAL)
+    finally:
+        _cleanup_user(outro)
+
+
+def test_lancamento_real_em_23h59_do_ultimo_dia_exige_forcar(condo, tmp_path):
+    itens, _ = _plano(condo, _xlsx(tmp_path))
+    db.add_launch_and_update_balance(condo, "despesa", 10, None, "real", "outros",
+                                     datetime(2026, 3, 31, 23, 59, 30, tzinfo=itens[0]["criado_em"].tzinfo))
+    with pytest.raises(imp.ImportacaoErro, match="forcar"):
+        imp.aplicar(condo, itens, FINAL - 10)
+
+
+def test_avisos_plano_corta_e_data_futura(condo, monkeypatch, tmp_path):
+    itens, _ = _plano(condo, _xlsx(tmp_path))
+    monkeypatch.setattr("core.services.plan_service.history_earliest_date", lambda uid, now=None: datetime(2026, 2, 1).date())
+    assert any("plano" in a for a in imp.avisos(condo, itens))
+    monkeypatch.setattr("core.services.plan_service.history_earliest_date", lambda uid, now=None: None)
+    assert not any("futura" in a for a in imp.avisos(condo, itens[:1]))
+    futuro = dict(itens[0], criado_em=datetime.now(itens[0]["criado_em"].tzinfo) + timedelta(days=3))
+    assert any("futura" in a for a in imp.avisos(condo, [futuro]))
