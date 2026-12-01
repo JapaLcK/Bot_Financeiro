@@ -110,6 +110,14 @@ def mascarar_para_leitor(uid: int, request, dados, campos=CAMPOS_NOME, herda=Non
     return dados if visiveis is None else _anda(dados, visiveis, campos, _rotulo(visiveis, herda) if herda else None)
 
 
+def rotulos_de_categoria(uid: int, request, nomes) -> dict[str, str]:
+    """Para tela agregada em que o rótulo da linha é o NOME da categoria (relatório do condomínio): `{nome: rótulo}`.
+    Leitor de condomínio: categoria renomeada ou própria (nome fora do plano original) vira "Oculto"; o resto fica.
+    Uma leitura só da conta; dono e conta pessoal recebem os nomes como estão."""
+    visiveis = categorias_visiveis(uid, request)
+    return {n: n if visiveis is None else (_rotulo(visiveis, n) or n) for n in nomes}
+
+
 def e_leitor_de_condominio(uid: int, request) -> bool:
     """Leitor de conta de condomínio: o texto livre gerado (insights) não tem categoria para mascarar, então sai."""
     return categorias_visiveis(uid, request) is not None
