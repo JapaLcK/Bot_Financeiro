@@ -250,6 +250,18 @@ def test_reexecucao_com_valor_diferente_recusada(condo, tmp_path):
     assert _estado(condo) == antes
 
 
+def test_reexecucao_com_valor_que_virou_zero_recusada(condo, tmp_path):
+    """Codex #1643: valor já importado que vira zero/vazio na planilha corrigida não pode passar em silêncio."""
+    itens, _ = _plano(condo, _xlsx(tmp_path))
+    imp.aplicar(condo, itens, FINAL)
+    antes = _estado(condo)
+    with pytest.raises(imp.ImportacaoErro, match="valor diferente") as e:
+        imp.aplicar(condo, itens[1:], FINAL)
+    assert any(itens[0]["chave"] in p and "zero ou ausente" in p for p in e.value.problemas)
+    assert _estado(condo) == antes
+    assert imp.aplicar(condo, itens, FINAL)["gravados"] == 0  # positivo: a mesma planilha segue passando
+
+
 def test_idempotencia_filtra_por_usuario(condo, tmp_path):
     outro = _novo()
     try:

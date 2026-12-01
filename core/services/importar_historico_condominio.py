@@ -189,6 +189,9 @@ def aplicar(user_id: int, itens: list[dict], saldo_final: Decimal, forcar: bool 
         feitos = {r["external_id"]: (r["tipo"], Decimal(str(r["valor"]))) for r in cur.fetchall()}
         diverge = [f"{i['chave']}: gravado {feitos[i['chave']]}, planilha {(i['tipo'], i['valor'])}"
                    for i in itens if i["chave"] in feitos and feitos[i["chave"]] != (i["tipo"], i["valor"])]
+        # o que já foi importado e sumiu da planilha (valor virou zero ou vazio) também diverge: nunca fica o antigo
+        planejadas = {i["chave"] for i in itens}
+        diverge += [f"{k}: gravado {v}, planilha zero ou ausente" for k, v in sorted(feitos.items()) if k not in planejadas]
         if diverge:
             conn.rollback()
             raise ImportacaoErro(["já importado com valor diferente (nada foi alterado)", *diverge])
