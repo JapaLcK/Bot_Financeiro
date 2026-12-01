@@ -8,6 +8,7 @@ linha é o nome da categoria: para o leitor, categoria renomeada ou própria sai
 import io
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -46,7 +47,9 @@ class RelatorioCondominio(BaseModel):
     grupos: list[GrupoRelatorio]
     resultado: list[Decimal]
     resultado_total: Decimal
-    saldo: list[Decimal]
+    saldo: list[Decimal | None]
+    indisponiveis: list[str]  # meses inteiros antes do corte do plano: a tela e o .xlsx mostram "—"
+    motivos: list[Literal["inicio_do_historico"]]
 
 
 class Arquivo(BaseModel):  # só para o portão de `response_model`; a resposta é o arquivo, que não passa por ele
@@ -96,7 +99,8 @@ def _xlsx(d: dict) -> bytes:
         c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=BRAND), Alignment(horizontal="center")
 
     def linha(cod, nome, valores, total, negrito=False, cor=None, fundo=None):
-        ws.append([cod, texto_seguro(nome), *[float(v) for v in valores], float(total)])
+        ws.append([cod, texto_seguro(nome), *[None if m in d["indisponiveis"] or v is None else float(v)
+                                              for m, v in zip(d["meses"], valores)], None if total is None else float(total)])
         for c in ws[ws.max_row]:
             if negrito or cor:
                 c.font = Font(bold=negrito, color=cor)
@@ -113,7 +117,7 @@ def _xlsx(d: dict) -> bytes:
         linha(None, f"Subtotal {g['rotulo']}", g["subtotal"], g["total"], negrito=True, fundo=ZEBRA)
     linha(None, "Resultado (receitas - despesas)", d["resultado"], d["resultado_total"], negrito=True,
           cor=POS if d["resultado_total"] >= 0 else NEG)
-    linha(None, "Saldo ao fim do mês", d["saldo"], d["saldo"][-1], negrito=True)
+    linha(None, "Saldo ao fim do mês", d["saldo"], d["saldo"][-1], negrito=True)  # o último mês nunca é cortado
     ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 10, 34
     for i in range(3, len(meses) + 4):
         ws.column_dimensions[get_column_letter(i)].width = 16

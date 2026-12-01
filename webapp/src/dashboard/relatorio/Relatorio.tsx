@@ -3,17 +3,17 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { moneyText } from "../lib/format.js";
-import { ErroApi, apiGet, urlDe } from "../lib/v2";
+import { ErroApi, apiGet, mesAtual, urlDe } from "../lib/v2";
 import type { RelatorioCondominio } from "../lib/api-v2.gen";
 
 const PERIODOS = [["12", "Últimos 12 meses"], ["6", "Últimos 6 meses"], ["3", "Últimos 3 meses"], ["ano", "Este ano"], ["24", "Últimos 24 meses"]] as const;
 const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
-const aaaamm = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-// `ate` é sempre o mês corrente (o servidor não aceita futuro); `de` volta N-1 meses, ou janeiro no "Este ano".
+// `ate` é sempre o mês corrente NO FUSO DO APP (o servidor não aceita futuro; o relógio do aparelho pode estar um mês
+// à frente na virada); `de` volta N-1 meses, ou janeiro no "Este ano".
 export function janela(p: string, hoje = new Date()) {
-  const de = p === "ano" ? new Date(hoje.getFullYear(), 0, 1) : new Date(hoje.getFullYear(), hoje.getMonth() - (Number(p) - 1), 1);
-  return { de: aaaamm(de), ate: aaaamm(hoje) };
+  const ate = mesAtual(hoje), [a, m] = ate.split("-").map(Number);
+  return { de: p === "ano" ? `${a}-01` : mesAtual(new Date(Date.UTC(a, m - Number(p), 15))), ate };
 }
 const rotuloMes = (m: string) => `${MES[Number(m.slice(5)) - 1]}/${m.slice(2, 4)}`;
 
@@ -24,11 +24,14 @@ const relatorioQuery = (de: string, ate: string) => queryOptions({
   retry: (n, e) => n < 2 && e instanceof ErroApi && (e.status === 0 || e.status >= 500),
 });
 
-const Valor = ({ v, forte }: { v: string; forte?: boolean }) => (
-  <td className={`num rel-v${forte ? " rel-forte" : ""}${v.startsWith("-") ? " warn" : ""}`}>{moneyText(v)}</td>
+// `v` null ou `semDado`: mês antes do corte do plano, sem número ("—").
+const Valor = ({ v, forte, semDado }: { v: string | null; forte?: boolean; semDado?: boolean }) => (
+  v === null || semDado ? <td className="num rel-v faint" title="Fora do histórico do seu plano">—</td>
+    : <td className={`num rel-v${forte ? " rel-forte" : ""}${v.startsWith("-") ? " warn" : ""}`}>{moneyText(v)}</td>
 );
 
 function Tabela({ d }: { d: RelatorioCondominio }) {
+  const sem = (j: number) => d.indisponiveis.includes(d.meses[j]);
   return (
     <div className="rel-rolagem" role="region" tabIndex={0} aria-label="Relatório do condomínio por categoria e mês">
       <table className="rel-tabela">
@@ -41,20 +44,20 @@ function Tabela({ d }: { d: RelatorioCondominio }) {
             {g.contas.map((c, i) => (
               <tr key={`${c.categoria}#${i}`}>
                 <th scope="row">{c.codigo && <span className="rel-cod num">{c.codigo}</span>}{c.categoria}</th>
-                {c.valores.map((v, j) => <Valor key={j} v={v} />)}
+                {c.valores.map((v, j) => <Valor key={j} v={v} semDado={sem(j)} />)}
                 <Valor v={c.total} forte />
               </tr>
             ))}
             <tr className="rel-sub">
               <th scope="row">Subtotal {g.rotulo.toLowerCase()}</th>
-              {g.subtotal.map((v, j) => <Valor key={j} v={v} forte />)}
+              {g.subtotal.map((v, j) => <Valor key={j} v={v} forte semDado={sem(j)} />)}
               <Valor v={g.total} forte />
             </tr>
           </tbody>
         ))}
         <tfoot>
-          <tr className="rel-res"><th scope="row">Resultado</th>{d.resultado.map((v, j) => <Valor key={j} v={v} forte />)}<Valor v={d.resultado_total} forte /></tr>
-          <tr className="rel-res"><th scope="row">Saldo no fim do mês</th>{d.saldo.map((v, j) => <Valor key={j} v={v} forte />)}<td /></tr>
+          <tr className="rel-res"><th scope="row">Resultado</th>{d.resultado.map((v, j) => <Valor key={j} v={v} forte semDado={sem(j)} />)}<Valor v={d.resultado_total} forte /></tr>
+          <tr className="rel-res"><th scope="row">Saldo no fim do mês</th>{d.saldo.map((v, j) => <Valor key={j} v={v} forte semDado={sem(j)} />)}<td /></tr>
         </tfoot>
       </table>
     </div>
@@ -83,7 +86,10 @@ export function Relatorio() {
             <p>Não deu para carregar o relatório.</p>
             <button type="button" className="btn btn-ghost retry" onClick={() => q.refetch()}>Tentar de novo</button>
           </div>
-        ) : <Tabela d={q.data} />}
+        ) : <>
+          {q.data.motivos.includes("inicio_do_historico") && <p className="faint">Parte do período fica fora do histórico do seu plano (meses sem número aparecem com —).</p>}
+          <Tabela d={q.data} />
+        </>}
     </section>
   );
 }

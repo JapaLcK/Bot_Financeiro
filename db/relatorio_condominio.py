@@ -5,6 +5,9 @@ cartão pelo `period_end` da fatura, as MESMAS pernas e os mesmos parâmetros de
 `resultado[mês]` = `entrou - saiu` do resumo daquele mês: nada some, o que não casa com uma conta do plano vai para
 "Sem categoria/Outros" (despesa em `outras`, receita em `receitas`).
 
+Janela do plano (`history_earliest_date`): mês inteiro antes do corte sai em `indisponiveis` (sem número, saldo
+None); o mês que o corte atravessa soma só a partir dele; qualquer corte põe `inicio_do_historico` em `motivos`.
+
 `saldo[mês]` = saldo atual da carteira (`accounts.balance`) menos o efeito (`efeitos.delta_conta`) dos lançamentos
 dos meses seguintes. Limite: é a carteira do Piggy; saldo de conta bancária do Open Finance não tem histórico aqui.
 """
@@ -51,9 +54,15 @@ def _meses(de: date, ate: date) -> list[date]:
 def matriz(user_id: int, de: date, ate: date) -> dict:
     meses = _meses(de, ate)
     n, ate_excl = len(meses), date(meses[-1].year + (meses[-1].month == 12), meses[-1].month % 12 + 1, 1)
+    from core.services.plan_service import history_earliest_date
+    from utils_date import now_tz
+
+    corte = history_earliest_date(user_id, now_tz())  # a janela do plano, como `resumo_do_mes`
+    inicio = max(meses[0], corte) if corte else meses[0]
+    indisp = [m for m in meses if corte and date(m.year + (m.month == 12), m.month % 12 + 1, 1) <= corte]
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("set transaction isolation level repeatable read, read only")
-        cur.execute(_CELULAS_SQL, totais_params(user_id, meses[0], ate_excl))
+        cur.execute(_CELULAS_SQL, totais_params(user_id, inicio, ate_excl))
         celulas = cur.fetchall()
         cur.execute("select name, grupo, is_archived from user_categories where user_id = %s and grupo is not null",
                     (user_id,))
@@ -91,6 +100,9 @@ def matriz(user_id: int, de: date, ate: date) -> dict:
     receitas = grupos[0]["subtotal"]
     despesas = [sum((g["subtotal"][i] for g in grupos[1:]), Decimal(0)) for i in range(n)]
     resultado = [r - d for r, d in zip(receitas, despesas)]
-    saldo = [saldo_atual - sum((d for m, d in deltas.items() if m > mes), Decimal(0)) for mes in meses]
+    saldo = [None if mes in indisp else saldo_atual - sum((d for m, d in deltas.items() if m > mes), Decimal(0))
+             for mes in meses]
     return {"meses": [m.strftime("%Y-%m") for m in meses], "grupos": grupos, "resultado": resultado,
-            "resultado_total": sum(resultado, Decimal(0)), "saldo": saldo}
+            "resultado_total": sum(resultado, Decimal(0)), "saldo": saldo,
+            "indisponiveis": [m.strftime("%Y-%m") for m in indisp],  # inteiros antes do corte: sem número
+            "motivos": ["inicio_do_historico"] if corte and corte > meses[0] else []}

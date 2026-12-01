@@ -90,6 +90,7 @@ def _compra_no_mes(uid, m):
 
 
 def test_saldo_do_ultimo_mes_e_o_da_conta(user_id):
+    promote_to_pro(user_id, plan="pro_max")  # sem plano o saldo dos meses cortados sai None
     m2, m1, m0 = _mundo(user_id)
     d = rel.matriz(user_id, m2, m0)
     assert d["saldo"][-1] == db.get_balance(user_id)
@@ -112,6 +113,26 @@ def test_isolamento_entre_usuarios(user_id):
     finally:
         from conftest import _cleanup_user
         _cleanup_user(outro)
+
+
+def test_plano_de_historico_limitado_nao_ve_o_mes_antigo(user_id):
+    """Codex: o relatório não aplicava o corte do plano e divergia do /resumo-do-mes. Plano ilimitado (controle positivo) vê tudo."""
+    from core.services.plan_service import history_earliest_date
+    from utils_date import now_tz
+
+    m2, m1, m0 = _mundo(user_id)
+    corte = history_earliest_date(user_id, now_tz())
+    assert corte and corte >= m1, "o plano de teste tem de cortar m2 inteiro"
+    d = rel.matriz(user_id, m2, m0)
+    assert d["indisponiveis"][0] == m2.strftime("%Y-%m") and d["motivos"] == ["inicio_do_historico"]
+    assert d["saldo"][0] is None
+    assert _linha(d, "receitas", "mensalidades")["valores"][0] == 0  # o lançamento de m2 (1000) não aparece
+    assert d["resultado"][0] == 0
+    assert resumo_do_mes(user_id, m2.year, m2.month)["entrou"] == 0  # o mesmo que o resumo diz
+    promote_to_pro(user_id, plan="pro_max")
+    d = rel.matriz(user_id, m2, m0)
+    assert d["indisponiveis"] == [] and d["motivos"] == [] and None not in d["saldo"]
+    assert _linha(d, "receitas", "mensalidades")["valores"][0] == 1000
 
 
 def test_janela_de_um_mes_so(user_id):
@@ -224,3 +245,12 @@ def test_xlsx_com_caractere_de_controle_no_nome_da_categoria(mundo):
     q = f"?de={_mes_atras(0):%Y-%m}&ate={_mes_atras(0):%Y-%m}"
     r = mundo["c"].get("/api/v2/relatorio-condominio.xlsx" + q, headers=mundo["dono"])
     assert r.status_code == 200
+
+
+def test_xlsx_deixa_em_branco_o_mes_cortado(user_id):
+    from api.v2 import relatorio_condominio as api
+    m2, m1, m0 = _mundo(user_id)
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(api._xlsx(rel.matriz(user_id, m2, m0)))).active
+    tar = next(r for r in ws.iter_rows(min_row=2) if r[1].value == "tarifas bancárias")
+    assert tar[2].value is None and tar[4].value == 70  # m2 em branco, m0 (o mês corrente nunca é cortado) com número

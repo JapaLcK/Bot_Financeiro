@@ -10,9 +10,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { abrir, navegador } from "./_guia.mjs";
-import { RESPOSTAS } from "./_painel.mjs";
+import { RESPOSTAS, abrirPainel } from "./_painel.mjs";
 
-navegador();
+const br = navegador();
 
 const meses = (de, ate) => {
   const fora = [];
@@ -37,6 +37,7 @@ const corpo = (de, ate) => {
       grupo("outras", "Outras", [conta("Sem categoria/Outros", null, 33)]),
     ],
     resultado: linha(n, -200).map((x) => `${x}.00`), resultado_total: "-1234.56", saldo: z.map((_, i) => `${5000 + i}.25`),
+    indisponiveis: [], motivos: [],
   };
 };
 
@@ -138,3 +139,37 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     await ctx.close();
   });
 }
+
+// Virada do mês: 2026-12-01T01:00Z é 30/11 22h em SP (o servidor ainda está em novembro) e 1/12 num aparelho em UTC.
+// Pedir `ate=2026-12` leva 422 ("ate no futuro"): o `ate` tem de sair no mês de SP, não no relógio do aparelho.
+// Controle NEGATIVO (medido): `janela` com `new Date().getMonth()` no lugar de `mesAtual` → `ate=2026-12` e este teste fica vermelho.
+test("virada do mês: aparelho em UTC já em dezembro, o app em novembro: `ate` é o mês do app", async () => {
+  const reqs = [];
+  const { ctx, ir } = await abrirPainel(br(), { width: 1280, espera: ".rel-tabela", agora: "2026-12-01T01:00:00Z", tz: "UTC", relogio: "instalado" });
+  await cenario({ condominio: true }, reqs)(ctx);
+  await ir("/relatorio");
+  assert.equal(reqs.length > 0, true);
+  assert.equal(new URLSearchParams(reqs[0]).get("ate"), "2026-11");
+  assert.equal(new URLSearchParams(reqs[0]).get("de"), "2025-12");
+  await ctx.close();
+});
+
+// Mês antes do corte do plano: sem número ("—") em toda linha, subtotal, resultado e saldo; o aviso do corte aparece.
+// Controle NEGATIVO (medido): ignorar `indisponiveis` em `Tabela` → o contagem de "—" fica 0 e o teste fica vermelho.
+test("mês antes do corte do plano sai com —, e o mês seguinte segue com número", async () => {
+  const { ctx, page, ir } = await abrirPainel(br(), { width: 1280, espera: ".rel-tabela", agora: "2026-10-02T15:00:00Z", relogio: "instalado" });
+  await ctx.route("**/api/v2/relatorio-condominio?*", (r) => {
+    const u = new URL(r.request().url());
+    const d = corpo(u.searchParams.get("de"), u.searchParams.get("ate"));
+    return r.fulfill({ json: { ...d, indisponiveis: [d.meses[0]], motivos: ["inicio_do_historico"], saldo: d.saldo.map((v, i) => (i ? v : null)) } });
+  });
+  await ctx.route("**/api/v2/me", (r) => r.fulfill({ json: { ...RESPOSTAS.me.pro, conta_condominio: true } }));
+  await ir("/relatorio");
+  const primeira = page.locator(".rel-tabela td.rel-v:nth-child(2)"), segunda = page.locator(".rel-tabela td.rel-v:nth-child(3)");
+  const n = await primeira.count();
+  assert.ok(n > 10, `${n} linhas com a 1ª coluna de meses`);
+  assert.equal(await primeira.filter({ hasText: /^—$/ }).count(), n);
+  assert.equal(await segunda.filter({ hasText: "—" }).count(), 0);
+  assert.match(await page.locator(".rel").textContent(), /fora do histórico do seu plano/);
+  await ctx.close();
+});
