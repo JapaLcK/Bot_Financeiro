@@ -219,6 +219,18 @@ def redigir_failing_row(valor):
     return valor
 
 
+def desembrulha_grupo(exc: BaseException) -> BaseException:
+    """Devolve a exceção de dentro quando `exc` é um grupo de uma exceção só.
+
+    O task group do anyio/FastAPI embrulha a exceção real num `ExceptionGroup`
+    de um item; classificar e logar o grupo esconde o tipo e o sqlstate de
+    dentro. Grupos com mais de uma exceção ficam como estão.
+    """
+    if isinstance(exc, BaseExceptionGroup) and len(exc.exceptions) == 1:
+        return exc.exceptions[0]
+    return exc
+
+
 def quadros_da_cadeia(exc: BaseException) -> tuple[str, str | None]:
     """(os quadros da pilha de toda a cadeia `__cause__`/`__context__`, o 1º sqlstate dela).
 
