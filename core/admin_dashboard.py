@@ -32,7 +32,7 @@ from core.crypto import (
     encrypt_pii_optional,
     pii_audit_batch,
 )
-from core.pg_text import causa_segura, detalhe_seguro, limpa_para_pg, quadros_da_cadeia, redigir_failing_row
+from core.pg_text import causa_segura, desembrulha_grupo, detalhe_seguro, limpa_para_pg, quadros_da_cadeia, redigir_failing_row
 from core.secure_compare import constant_time_eq
 from core.system_event_log import statement_timeout_options
 
@@ -1733,6 +1733,9 @@ async def admin_error_logging_middleware(request: Request, call_next):
         _admin_log.info("client disconnect: %s %s", request.method, request.url.path)
         return Response(status_code=499)
     except Exception as exc:
+        # O task group do anyio/FastAPI embrulha a exceção real num grupo de um
+        # item; classificar e logar o grupo esconde o tipo e o sqlstate de dentro.
+        exc = desembrulha_grupo(exc)
         # Só os quadros da pilha, sem a linha do erro: a do psycopg traz o `DETAIL: Key (…)=(…)`
         # com dado do usuário (DP11 da #657). A chave `traceback` fica: a exportação a omite (A9).
         quadros, sqlstate = quadros_da_cadeia(exc)

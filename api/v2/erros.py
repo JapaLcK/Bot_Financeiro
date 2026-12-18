@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
 from core.admin_dashboard import log_system_event, origem_do_erro, status_do_erro
-from core.pg_text import limpa_para_pg, quadros_da_cadeia
+from core.pg_text import desembrulha_grupo, limpa_para_pg, quadros_da_cadeia
 from core.pg_text import MSG_VALOR_API, violacao_finito
 
 _CODIGOS = {
@@ -120,8 +120,7 @@ def sem_reraise(app):
 async def erro_interno(request: Request, exc: Exception) -> JSONResponse:
     # O SSE que explode no meio chega embrulhado no `ExceptionGroup` do task group
     # do FastAPI: a classificação e o log são da exceção de dentro.
-    if isinstance(exc, BaseExceptionGroup) and len(exc.exceptions) == 1:
-        exc = exc.exceptions[0]
+    exc = desembrulha_grupo(exc)
     # Cliente sumiu: levantar de novo ANTES de responder faz a exceção sair do sub-app
     # e cair no `except ClientDisconnect` do `admin_error_logging_middleware` do
     # pai (499, sem evento) — a regra fica só lá.
